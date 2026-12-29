@@ -1,0 +1,53 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import { createNote, noteType } from "../notes.ts";
+
+const createNoteInput = z.object({
+	customer: z
+		.string()
+		.trim()
+		.min(1)
+		.max(100)
+		.describe("The name of the shop or business, for example Karachi Foods"),
+	note: z
+		.string()
+		.trim()
+		.min(1)
+		.max(2000)
+		.describe(
+			"What happened and what needs to happen next, for example: Called Ali, wants a price list on Friday",
+		),
+	type: noteType.describe(
+		"call: a phone call. visit: a meeting in person. follow-up: something still to do, with no new call or visit.",
+	),
+	due_date: z.iso
+		.date()
+		.optional()
+		.describe(
+			"The deadline as YYYY-MM-DD, for example 2027-01-15. Leave it out when no deadline is mentioned.",
+		),
+});
+
+export function registerCreateNote(server: McpServer): void {
+	server.registerTool(
+		"create_note",
+		{
+			title: "Create a customer note",
+			description:
+				"Saves a new note about one customer. Use it when the user wants to write down, record, log or remember a call, a visit or a follow-up. Returns the saved note with its ID. It can't change a note that already exists.",
+			inputSchema: createNoteInput,
+		},
+		async (input) => {
+			const note = await createNote(input);
+			const due = note.due_date ? `, due ${note.due_date}` : "";
+			return {
+				content: [
+					{
+						type: "text",
+						text: `Saved ${note.id}: ${note.type} note for ${note.customer}${due}. Created at ${note.created_at}.`,
+					},
+				],
+			};
+		},
+	);
+}

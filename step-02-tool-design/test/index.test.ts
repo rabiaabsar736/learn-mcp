@@ -1,5 +1,5 @@
 import { createExecutionContext, env } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import worker from "../src/index.ts";
 
@@ -11,17 +11,12 @@ const toolResponse = z.object({
 	result: z.object({
 		isError: z.boolean().optional(),
 		content: z.array(z.object({ type: z.literal("text"), text: z.string() })),
-		structuredContent: z.record(z.string(), z.unknown()).optional(),
 	}),
 });
 
 // Sends one MCP request to our Worker, the way a client does. There is no
 // handshake first: every request says which protocol version it speaks and who
 // is calling, in _meta.
-//
-// We call the Worker's own fetch function, so calls sent together really do
-// overlap. Through a separate connection each, they would run one by one, and
-// the test below would miss a server that is shared between requests.
 async function sendRequest(
 	id: number,
 	method: string,
@@ -67,63 +62,135 @@ async function callTool(
 	);
 }
 
-describe("greet", () => {
-	it("gives 20 people calling at the same time their own greeting", async () => {
-		const names = Array.from({ length: 20 }, (_, i) => `Customer ${i + 1}`);
+// Calls a tool and returns its text, or fails the test if the tool failed.
+async function callOk(name: string, args: Record<string, unknown>): Promise<string> {
+	const { result } = await callTool(name, args);
+	const text = result.content.map((part) => part.text).join("\n");
+	expect(result.isError, text).not.toBe(true);
+	return text;
+}
 
-		// Promise.all starts all 20 calls before waiting for any answer.
-		const responses = await Promise.all(
-			names.map((name, i) => callTool("greet", { name }, i + 1)),
-		);
+// Calls a tool that should fail, and returns its error text.
+async function callError(name: string, args: Record<string, unknown>): Promise<string> {
+	const { result } = await callTool(name, args);
+	expect(result.isError).toBe(true);
+	return result.content.map((part) => part.text).join("\n");
+}
 
-		responses.forEach((response, i) => {
-			const greeting = `Hello, ${names[i]}! Welcome to Stockroom.`;
-			expect(response.id).toBe(i + 1);
-			expect(response.result.structuredContent).toEqual({ greeting });
-			expect(response.result.content[0]?.text).toBe(greeting);
-		});
+// Creates a note and returns its ID.
+async function createNote(args: Record<string, unknown>): Promise<string> {
+	const text = await callOk("create_note", args);
+	const id = /note_[0-9a-f]{12}/.exec(text)?.[0];
+	if (id === undefined) throw new Error(`No note ID in: ${text}`);
+	return id;
+}
+
+const aliCall = {
+	customer: "Karachi Foods",
+	note: "Called Ali, wants a price list on Friday",
+	type: "call",
+	due_date: "2027-01-01",
+};
+const MISSING_ID = "note_000000000000";
+
+// Start every test with empty storage. This is a pretend KV on this computer,
+// never the real one on Cloudflare.
+beforeEach(async () => {
+	const { keys } = await env.NOTES.list();
+	await Promise.all(keys.map((key) => env.NOTES.delete(key.name)));
+});
+
+describe("notes tools", () => {
+	it("offers exactly the four notes tools", async () => {
+		const response = z
+			.object({ result: z.object({ tools: z.array(z.object({ name: z.string() })) }) })
+			.parse(await sendRequest(1, "tools/list"));
+		expect(response.result.tools.map((tool) => tool.name).sort()).toEqual([
+			"create_note",
+			"delete_note",
+			"get_note",
+			"list_notes",
+		]);
 	});
 
-	it("refuses a name that is only spaces", async () => {
-		const { result } = await callTool("greet", { name: "   " });
-		expect(result.isError).toBe(true);
+	it("creates a note, reads it back in a later request, then deletes it", async () => {
+		const id = await createNote(aliCall);
+
+		const text = await callOk("get_note", { id });
+		expect(text).toContain("Karachi Foods");
+		expect(text).toContain("Called Ali, wants a price list on Friday");
+		expect(text).toContain("2027-01-01");
+
+		await callOk("delete_note", { id });
+		await callError("get_note", { id });
+		expect(await callOk("list_notes", {})).toBe("No notes match.");
+	});
+
+	it("deletes only the note that was asked for", async () => {
+		const first = await createNote(aliCall);
+		const second = await createNote({ ...aliCall, customer: "Lahore Mart" });
+		await callOk("delete_note", { id: first });
+		expect(await callOk("get_note", { id: second })).toContain("Lahore Mart");
+	});
+
+	it("returns an error for a note that doesn't exist", async () => {
+		expect(await callError("get_note", { id: MISSING_ID })).toContain(MISSING_ID);
+		expect(await callError("delete_note", { id: MISSING_ID })).toContain(MISSING_ID);
 	});
 });
 
-describe("get_time", () => {
-	it("uses UTC, and says so, when no timezone is given", async () => {
-		const { result } = await callTool("get_time", {});
-		expect(result.isError).not.toBe(true);
-		expect(result.structuredContent).toMatchObject({
-			timezone: "UTC",
-			defaulted_to_utc: true,
+describe("list_notes", () => {
+	it("filters by customer and by type", async () => {
+		await createNote(aliCall);
+		await createNote({ customer: "Karachi Foods", note: "Met the owner", type: "visit" });
+		await createNote({ customer: "Lahore Mart", note: "Called Sana", type: "call" });
+
+		const byCustomer = await callOk("list_notes", { customer: "karachi" });
+		expect(byCustomer).toContain("Showing 2 of 2");
+		expect(byCustomer).not.toContain("Lahore Mart");
+
+		const byBoth = await callOk("list_notes", { customer: "karachi", type: "visit" });
+		expect(byBoth).toContain("Showing 1 of 1");
+		expect(byBoth).toContain("Met the owner");
+	});
+
+	it("shows only the start of a long note, and says when notes are left out", async () => {
+		await createNote({ ...aliCall, note: `${"long text ".repeat(30)}THE END` });
+		await createNote(aliCall);
+		const all = await callOk("list_notes", {});
+		expect(all).toContain("Showing 2 of 2");
+		expect(all).not.toContain("THE END");
+		expect(await callOk("list_notes", { limit: 1 })).toContain("Showing 1 of 2");
+	});
+
+	it("accepts the longest note allowed, in Urdu", async () => {
+		// Urdu letters take more bytes, and KV limits the size of a summary.
+		const id = await createNote({
+			...aliCall,
+			customer: "ک".repeat(100),
+			note: "ن".repeat(2000),
 		});
-		expect(result.content[0]?.text).toContain("this is UTC");
+		expect(await callOk("list_notes", {})).toContain(id);
+	});
+});
+
+describe("create_note", () => {
+	it.each([
+		["a missing customer", { customer: undefined }],
+		["a customer that is only spaces", { customer: "   " }],
+		["a missing note", { note: undefined }],
+		["a note that is too long", { note: "x".repeat(2001) }],
+		["a missing type", { type: undefined }],
+		["a type that isn't on the list", { type: "email" }],
+		["a due date in words", { due_date: "Friday" }],
+		["a date that doesn't exist", { due_date: "2027-02-30" }],
+	])("refuses %s", async (_name, change) => {
+		await callError("create_note", { ...aliCall, ...change });
+		expect(await callOk("list_notes", {})).toBe("No notes match.");
 	});
 
-	it("gives the local time of a valid timezone", async () => {
-		const { result } = await callTool("get_time", { timezone: "Asia/Karachi" });
-		const time = z
-			.object({
-				timezone: z.string(),
-				local_time: z.string(),
-				utc_time: z.string(),
-				defaulted_to_utc: z.boolean(),
-			})
-			.parse(result.structuredContent);
-
-		// Karachi is 5 hours ahead of UTC all year, so we can work out the answer
-		// ourselves instead of asking the same Intl code that the tool uses.
-		const karachi = new Date(Date.parse(time.utc_time) + 5 * 60 * 60 * 1000);
-		expect(time.local_time).toContain(karachi.toISOString().slice(11, 19));
-		expect(time.timezone).toBe("Asia/Karachi");
-		expect(time.defaulted_to_utc).toBe(false);
-	});
-
-	it("returns an error the model can fix for an unknown timezone", async () => {
-		const { result } = await callTool("get_time", { timezone: "Mars/Olympus" });
-		expect(result.isError).toBe(true);
-		expect(result.content[0]?.text).toContain("Mars/Olympus");
-		expect(result.content[0]?.text).toContain("Asia/Karachi");
+	it("accepts a note with no due date", async () => {
+		const id = await createNote({ ...aliCall, due_date: undefined });
+		expect(await callOk("get_note", { id })).not.toContain("Due:");
 	});
 });
