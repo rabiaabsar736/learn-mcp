@@ -11,20 +11,24 @@ export const noteType = z.enum(["call", "visit", "follow-up"]);
 // refused before we look anything up.
 export const noteId = z.string().regex(/^note_[0-9a-f]{12}$/);
 
-const newNote = z.object({
-	customer: z.string(),
-	note: z.string(),
+// One full note. The same schema checks what we read from storage and tells
+// programs what the tools return.
+export const storedNote = z.object({
+	id: noteId.describe("The note's ID, used by get_note and delete_note"),
+	customer: z.string().describe("The shop or business the note is about"),
+	note: z.string().describe("The full text of the note"),
 	type: noteType,
-	due_date: z.string().optional(),
+	due_date: z.string().optional().describe("The deadline as YYYY-MM-DD, if there is one"),
+	created_at: z.string().describe("When the note was saved, in UTC"),
 });
 
-const storedNote = newNote.extend({ id: noteId, created_at: z.string() });
-
 // What a list shows for each note: a short preview instead of the full text.
-const noteSummary = storedNote.omit({ note: true }).extend({ preview: z.string() });
+export const noteSummary = storedNote
+	.omit({ note: true })
+	.extend({ preview: z.string().describe("The start of the note's text") });
 
-export type NewNote = z.infer<typeof newNote>;
 export type Note = z.infer<typeof storedNote>;
+export type NewNote = Omit<Note, "id" | "created_at">;
 export type NoteSummary = z.infer<typeof noteSummary>;
 
 const KEY_PREFIX = "note:";

@@ -11,6 +11,7 @@ const toolResponse = z.object({
 	result: z.object({
 		isError: z.boolean().optional(),
 		content: z.array(z.object({ type: z.literal("text"), text: z.string() })),
+		structuredContent: z.record(z.string(), z.unknown()).optional(),
 	}),
 });
 
@@ -136,6 +137,48 @@ describe("notes tools", () => {
 	it("returns an error for a note that doesn't exist", async () => {
 		expect(await callError("get_note", { id: MISSING_ID })).toContain(MISSING_ID);
 		expect(await callError("delete_note", { id: MISSING_ID })).toContain(MISSING_ID);
+	});
+});
+
+describe("structured answers", () => {
+	it("return the same facts as data", async () => {
+		const created = (await callTool("create_note", aliCall)).result.structuredContent;
+		expect(created).toMatchObject(aliCall);
+		const id = created?.id;
+
+		const opened = (await callTool("get_note", { id })).result.structuredContent;
+		expect(opened).toEqual(created);
+
+		const listed = (await callTool("list_notes", {})).result.structuredContent;
+		expect(listed).toMatchObject({
+			total_matches: 1,
+			notes: [{ id, customer: "Karachi Foods", preview: aliCall.note }],
+		});
+
+		const deleted = (await callTool("delete_note", { id })).result.structuredContent;
+		expect(deleted).toEqual({ deleted_id: id });
+
+		const empty = (await callTool("list_notes", {})).result.structuredContent;
+		expect(empty).toEqual({ notes: [], total_matches: 0 });
+	});
+});
+
+describe("annotations", () => {
+	it("say which tools only read, and which one deletes", async () => {
+		const annotations = z.object({ readOnlyHint: z.boolean(), destructiveHint: z.boolean() });
+		const { result } = z
+			.object({
+				result: z.object({ tools: z.array(z.object({ name: z.string(), annotations })) }),
+			})
+			.parse(await sendRequest(1, "tools/list"));
+		expect(
+			Object.fromEntries(result.tools.map((tool) => [tool.name, tool.annotations])),
+		).toEqual({
+			list_notes: { readOnlyHint: true, destructiveHint: false },
+			get_note: { readOnlyHint: true, destructiveHint: false },
+			create_note: { readOnlyHint: false, destructiveHint: false },
+			delete_note: { readOnlyHint: false, destructiveHint: true },
+		});
 	});
 });
 

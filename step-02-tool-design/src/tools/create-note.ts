@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createNote, noteType } from "../notes.ts";
+import { createNote, noteType, storedNote } from "../notes.ts";
 
 const createNoteInput = z.object({
 	customer: z
@@ -36,6 +36,15 @@ export function registerCreateNote(server: McpServer): void {
 			description:
 				"Saves a new note about one customer. Use it when the user wants to write down, record, log or remember a call, a visit or a follow-up. Returns the saved note with its ID. It can't change a note that already exists.",
 			inputSchema: createNoteInput,
+			outputSchema: storedNote,
+			// It adds a note but never changes or removes one, so it isn't destructive.
+			// It isn't idempotent: calling it twice saves two notes.
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: false,
+				idempotentHint: false,
+				openWorldHint: false,
+			},
 		},
 		async (input) => {
 			const note = await createNote(input);
@@ -47,6 +56,7 @@ export function registerCreateNote(server: McpServer): void {
 						text: `Saved ${note.id}: ${note.type} note for ${note.customer}${due}. Created at ${note.created_at}.`,
 					},
 				],
+				structuredContent: note,
 			};
 		},
 	);

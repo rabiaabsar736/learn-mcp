@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { listNotes, noteType } from "../notes.ts";
+import { listNotes, noteSummary, noteType } from "../notes.ts";
 
 const listNotesInput = z.object({
 	customer: z
@@ -22,6 +22,14 @@ const listNotesInput = z.object({
 		.describe("The most notes to return, from 1 to 50"),
 });
 
+const listNotesOutput = z.object({
+	notes: z.array(noteSummary).describe("The notes shown, newest first"),
+	total_matches: z
+		.number()
+		.int()
+		.describe("How many notes match. More than the notes shown means some were left out."),
+});
+
 export function registerListNotes(server: McpServer): void {
 	server.registerTool(
 		"list_notes",
@@ -30,6 +38,13 @@ export function registerListNotes(server: McpServer): void {
 			description:
 				"Lists or finds customer notes, newest first, by customer name or type. Use it when the user asks which notes there are, or about a customer without giving a note ID. Returns each note's ID and only the start of its text. For the full text of one note, use get_note.",
 			inputSchema: listNotesInput,
+			outputSchema: listNotesOutput,
+			annotations: {
+				readOnlyHint: true,
+				destructiveHint: false,
+				idempotentHint: true,
+				openWorldHint: false,
+			},
 		},
 		async ({ customer, type, limit }) => {
 			const wanted = customer?.toLowerCase();
@@ -39,7 +54,10 @@ export function registerListNotes(server: McpServer): void {
 					(type === undefined || note.type === type),
 			);
 			if (matches.length === 0) {
-				return { content: [{ type: "text", text: "No notes match." }] };
+				return {
+					content: [{ type: "text", text: "No notes match." }],
+					structuredContent: { notes: [], total_matches: 0 },
+				};
 			}
 
 			const shown = matches.slice(0, limit);
@@ -55,6 +73,7 @@ export function registerListNotes(server: McpServer): void {
 						text: `Showing ${shown.length} of ${matches.length} notes.\n${lines.join("\n")}`,
 					},
 				],
+				structuredContent: { notes: shown, total_matches: matches.length },
 			};
 		},
 	);
