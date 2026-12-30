@@ -6,13 +6,13 @@ const createNoteInput = z.object({
 	customer: z
 		.string()
 		.trim()
-		.min(1)
+		.min(1, "The customer name is empty. Send the name of the shop or business.")
 		.max(100)
 		.describe("The name of the shop or business, for example Karachi Foods"),
 	note: z
 		.string()
 		.trim()
-		.min(1)
+		.min(1, "The note is empty. Say what happened and what needs to happen next.")
 		.max(2000)
 		.describe(
 			"What happened and what needs to happen next, for example: Called Ali, wants a price list on Friday",
@@ -21,7 +21,9 @@ const createNoteInput = z.object({
 		"call: a phone call. visit: a meeting in person. follow-up: something still to do, with no new call or visit.",
 	),
 	due_date: z.iso
-		.date()
+		.date(
+			"This is not a real date in the form YYYY-MM-DD, for example 2027-01-15. Work out the date and try again, or leave due_date out.",
+		)
 		.optional()
 		.describe(
 			"The deadline as YYYY-MM-DD, for example 2027-01-15. Leave it out when no deadline is mentioned.",

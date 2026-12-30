@@ -124,7 +124,7 @@ describe("notes tools", () => {
 
 		await callOk("delete_note", { id });
 		await callError("get_note", { id });
-		expect(await callOk("list_notes", {})).toBe("No notes match.");
+		expect(await callOk("list_notes", {})).toBe("There are no notes yet.");
 	});
 
 	it("deletes only the note that was asked for", async () => {
@@ -134,10 +134,6 @@ describe("notes tools", () => {
 		expect(await callOk("get_note", { id: second })).toContain("Lahore Mart");
 	});
 
-	it("returns an error for a note that doesn't exist", async () => {
-		expect(await callError("get_note", { id: MISSING_ID })).toContain(MISSING_ID);
-		expect(await callError("delete_note", { id: MISSING_ID })).toContain(MISSING_ID);
-	});
 });
 
 describe("structured answers", () => {
@@ -179,6 +175,38 @@ describe("annotations", () => {
 			create_note: { readOnlyHint: false, destructiveHint: false },
 			delete_note: { readOnlyHint: false, destructiveHint: true },
 		});
+	});
+});
+
+describe("errors tell the model what to do next", () => {
+	it.each(["get_note", "delete_note"])("%s, when the note is already deleted", async (tool) => {
+		const id = await createNote(aliCall);
+		await callOk("delete_note", { id });
+		const text = await callError(tool, { id });
+		expect(text).toContain(id);
+		expect(text).toContain("might already be deleted");
+		expect(text).toContain("Call list_notes");
+	});
+
+	it.each(["get_note", "delete_note"])("%s, when a name is sent as the ID", async (tool) => {
+		const text = await callError(tool, { id: "Karachi Foods" });
+		expect(text).toContain("note_1a2b3c4d5e6f");
+		expect(text).toContain("Call list_notes");
+	});
+
+	it.each([
+		["an empty customer", { customer: " " }, "customer name is empty"],
+		["an empty note", { note: " " }, "note is empty"],
+		["a date in words", { due_date: "Friday" }, "YYYY-MM-DD"],
+		["a type that isn't on the list", { type: "email" }, "follow-up"],
+		["a note that is too long", { note: "x".repeat(2001) }, "2000"],
+	])("create_note, with %s", async (_name, change, expected) => {
+		expect(await callError("create_note", { ...aliCall, ...change })).toContain(expected);
+	});
+
+	it("list_notes, when the filters match nothing", async () => {
+		await createNote(aliCall);
+		expect(await callOk("list_notes", { customer: "Quetta" })).toContain("leave out customer");
 	});
 });
 
@@ -229,7 +257,7 @@ describe("create_note", () => {
 		["a date that doesn't exist", { due_date: "2027-02-30" }],
 	])("refuses %s", async (_name, change) => {
 		await callError("create_note", { ...aliCall, ...change });
-		expect(await callOk("list_notes", {})).toBe("No notes match.");
+		expect(await callOk("list_notes", {})).toBe("There are no notes yet.");
 	});
 
 	it("accepts a note with no due date", async () => {

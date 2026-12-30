@@ -54,8 +54,13 @@ export function registerListNotes(server: McpServer): void {
 					(type === undefined || note.type === type),
 			);
 			if (matches.length === 0) {
+				// Finding nothing isn't an error, but the model still needs a next step.
+				const hint =
+					customer === undefined && type === undefined
+						? "There are no notes yet."
+						: "No notes match. Try a shorter part of the customer's name, or leave out customer and type to see all notes.";
 				return {
-					content: [{ type: "text", text: "No notes match." }],
+					content: [{ type: "text", text: hint }],
 					structuredContent: { notes: [], total_matches: 0 },
 				};
 			}

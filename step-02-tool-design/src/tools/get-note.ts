@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { noteNotFound } from "../errors.ts";
 import { getNote, noteId, storedNote } from "../notes.ts";
 
 const getNoteInput = z.object({
@@ -24,12 +25,7 @@ export function registerGetNote(server: McpServer): void {
 		},
 		async ({ id }) => {
 			const note = await getNote(id);
-			if (note === null) {
-				return {
-					isError: true,
-					content: [{ type: "text", text: `No note has the ID ${id}.` }],
-				};
-			}
+			if (note === null) return noteNotFound(id);
 			const due = note.due_date ? `\nDue: ${note.due_date}` : "";
 			return {
 				content: [

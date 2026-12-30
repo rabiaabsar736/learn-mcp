@@ -8,8 +8,14 @@ import { z } from "zod";
 export const noteType = z.enum(["call", "visit", "follow-up"]);
 
 // Every ID looks like note_1a2b3c4d5e6f, so a customer's name sent as an ID is
-// refused before we look anything up.
-export const noteId = z.string().regex(/^note_[0-9a-f]{12}$/);
+// refused before we look anything up. The message replaces Zod's own, which would
+// only show the model the pattern.
+export const noteId = z
+	.string()
+	.regex(
+		/^note_[0-9a-f]{12}$/,
+		"This is not a note ID. IDs look like note_1a2b3c4d5e6f. Call list_notes to find the note and its ID.",
+	);
 
 // One full note. The same schema checks what we read from storage and tells
 // programs what the tools return.

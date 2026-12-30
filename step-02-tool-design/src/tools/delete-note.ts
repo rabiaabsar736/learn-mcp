@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import { noteNotFound } from "../errors.ts";
 import { deleteNote, noteId } from "../notes.ts";
 
 const deleteNoteInput = z.object({
@@ -29,12 +30,7 @@ export function registerDeleteNote(server: McpServer): void {
 			},
 		},
 		async ({ id }) => {
-			if (!(await deleteNote(id))) {
-				return {
-					isError: true,
-					content: [{ type: "text", text: `No note has the ID ${id}.` }],
-				};
-			}
+			if (!(await deleteNote(id))) return noteNotFound(id);
 			return {
 				content: [{ type: "text", text: `Deleted ${id}.` }],
 				structuredContent: { deleted_id: id },
