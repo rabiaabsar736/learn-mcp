@@ -12,3 +12,18 @@ export function noteNotFound(id: string) {
 		],
 	};
 }
+
+// The answer when a member uses a tool that is only for admins. It says 403, the web's
+// code for "I know who you are, but you may not do this", and it stops the model from
+// trying again or looking for a way around it.
+export function adminsOnly() {
+	return {
+		isError: true,
+		content: [
+			{
+				type: "text" as const,
+				text: "403 Forbidden: only an admin of the company may use this tool, and this user is a member. Don't try again. Tell the user to ask an admin of their company.",
+			},
+		],
+	};
+}

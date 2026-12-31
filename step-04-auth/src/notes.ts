@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import type { Person } from "./auth/door.ts";
 
 // This file is the only one that touches the storage. The tools call these
 // functions, so the way notes are stored can change without changing a tool.
@@ -37,7 +38,13 @@ export type Note = z.infer<typeof storedNote>;
 export type NewNote = Omit<Note, "id" | "created_at">;
 export type NoteSummary = z.infer<typeof noteSummary>;
 
-const KEY_PREFIX = "note:";
+// Every note's label (its key in KV) starts with the company and then the person, for
+// example org:7f3a:user:b81c:note:note_1a2b3c4d5e6f. Both come from the sign-in. All the
+// functions below use this one, so none of them can reach another person's notes.
+function keyPrefix({ orgId, userId }: Person): string {
+	return `org:${orgId}:user:${userId}:note:`;
+}
+
 const PREVIEW_LENGTH = 60;
 
 function makePreview(text: string): string {
@@ -54,7 +61,7 @@ export function noteAsText(note: Note): string {
 	return `ID: ${note.id}\nCustomer: ${note.customer}\nType: ${note.type}${due}\nCreated: ${note.created_at}\nNote: ${note.note}`;
 }
 
-export async function createNote(input: NewNote): Promise<Note> {
+export async function createNote(person: Person, input: NewNote): Promise<Note> {
 	const id = `note_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
 	const note: Note = { id, ...input, created_at: new Date().toISOString() };
 	const { note: text, ...rest } = note;
@@ -62,30 +69,30 @@ export async function createNote(input: NewNote): Promise<Note> {
 
 	// The summary is saved as metadata (at most 1,024 bytes). KV returns metadata
 	// when it lists keys, so a list doesn't have to open every note.
-	await env.NOTES.put(KEY_PREFIX + id, JSON.stringify(note), { metadata: summary });
+	await env.NOTES.put(keyPrefix(person) + id, JSON.stringify(note), { metadata: summary });
 	return note;
 }
 
-export async function getNote(id: string): Promise<Note | null> {
-	const saved = await env.NOTES.get(KEY_PREFIX + id, "json");
+export async function getNote(person: Person, id: string): Promise<Note | null> {
+	const saved = await env.NOTES.get(keyPrefix(person) + id, "json");
 	return saved === null ? null : storedNote.parse(saved);
 }
 
-// Returns false when there was no such note, because KV itself doesn't say.
-export async function deleteNote(id: string): Promise<boolean> {
-	if ((await env.NOTES.get(KEY_PREFIX + id)) === null) return false;
-	await env.NOTES.delete(KEY_PREFIX + id);
+// Returns false when this person has no such note, because KV itself doesn't say.
+export async function deleteNote(person: Person, id: string): Promise<boolean> {
+	if ((await env.NOTES.get(keyPrefix(person) + id)) === null) return false;
+	await env.NOTES.delete(keyPrefix(person) + id);
 	return true;
 }
 
-// Returns every summary, newest first. KV gives at most 1,000 keys at a time, so
+// Returns every summary of this person's notes, newest first. KV gives at most 1,000 keys at a time, so
 // we ask again until the list is complete. That suits a small set of notes. For
 // thousands of records we would use a real database, as step 5 does.
-export async function listNotes(): Promise<NoteSummary[]> {
+export async function listNotes(person: Person): Promise<NoteSummary[]> {
 	const summaries: NoteSummary[] = [];
 	let cursor: string | undefined;
 	do {
-		const page = await env.NOTES.list({ prefix: KEY_PREFIX, cursor });
+		const page = await env.NOTES.list({ prefix: keyPrefix(person), cursor });
 		for (const key of page.keys) summaries.push(noteSummary.parse(key.metadata));
 		cursor = page.list_complete ? undefined : page.cursor;
 	} while (cursor !== undefined);

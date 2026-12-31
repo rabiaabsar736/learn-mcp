@@ -10,19 +10,26 @@ import { registerNoteResources } from "./resources/notes.ts";
 import { registerCreateNote } from "./tools/create-note.ts";
 import { registerDeleteNote } from "./tools/delete-note.ts";
 import { registerGetNote } from "./tools/get-note.ts";
+import { registerListCompanyMembers } from "./tools/list-company-members.ts";
 import { registerListNotes } from "./tools/list-notes.ts";
 
 // The factory: the handler calls this for EVERY request, so each request gets
 // its own new McpServer and no two users ever share one.
 function createServer({ authInfo }: McpRequestContext): McpServer {
 	// Who is calling. This throws if the request didn't come through the guard below.
-	getPerson(authInfo);
-	const server = new McpServer({ name: "learn-mcp-step-04", version: "1.0.0" });
-	registerListNotes(server);
-	registerGetNote(server);
-	registerCreateNote(server, notesChanged);
-	registerDeleteNote(server, notesChanged);
-	registerNoteResources(server);
+	const person = getPerson(authInfo);
+	const server = new McpServer(
+		{ name: "learn-mcp-step-04", version: "1.0.0" },
+		// We send no "the list changed" messages. The handler below would send them to
+		// everyone who is listening, so one company would notice when another one works.
+		{ capabilities: { resources: { listChanged: false } } },
+	);
+	registerListNotes(server, person);
+	registerGetNote(server, person);
+	registerCreateNote(server, person);
+	registerDeleteNote(server, person);
+	registerListCompanyMembers(server, person);
+	registerNoteResources(server, person);
 	registerSummarizeNotes(server);
 	return server;
 }
@@ -31,13 +38,6 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
 // holds no data about any request. The notes are in Workers KV, never in a
 // variable here. It answers at /mcp, and 404 anywhere else.
 const handler = createMcpHandler(createServer);
-
-// Tells apps that the list of notes changed. It reaches only apps that hold a
-// subscriptions/listen stream open on this same handler, in the same running copy of
-// the Worker. Other apps see the change the next time they ask for the list.
-function notesChanged(): void {
-	handler.notify.resourcesChanged();
-}
 
 // The sign-in server is built again for every request. On Workers, one that is kept
 // between requests can hang, because a database call belongs to the request that made it.

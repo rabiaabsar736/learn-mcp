@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Person } from "../auth/door.ts";
 import { listNotes, noteSummary, noteType } from "../notes.ts";
 
 const listNotesInput = z.object({
@@ -30,7 +31,7 @@ const listNotesOutput = z.object({
 		.describe("How many notes match. More than the notes shown means some were left out."),
 });
 
-export function registerListNotes(server: McpServer): void {
+export function registerListNotes(server: McpServer, person: Person): void {
 	server.registerTool(
 		"list_notes",
 		{
@@ -48,7 +49,7 @@ export function registerListNotes(server: McpServer): void {
 		},
 		async ({ customer, type, limit }) => {
 			const wanted = customer?.toLowerCase();
-			const matches = (await listNotes()).filter(
+			const matches = (await listNotes(person)).filter(
 				(note) =>
 					(wanted === undefined || note.customer.toLowerCase().includes(wanted)) &&
 					(type === undefined || note.type === type),

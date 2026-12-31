@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Person } from "../auth/door.ts";
 import { createNote, noteType, storedNote } from "../notes.ts";
 
 const createNoteInput = z.object({
@@ -30,8 +31,7 @@ const createNoteInput = z.object({
 		),
 });
 
-// notesChanged tells listening apps that the list of notes is different now.
-export function registerCreateNote(server: McpServer, notesChanged: () => void): void {
+export function registerCreateNote(server: McpServer, person: Person): void {
 	server.registerTool(
 		"create_note",
 		{
@@ -50,8 +50,7 @@ export function registerCreateNote(server: McpServer, notesChanged: () => void):
 			},
 		},
 		async (input) => {
-			const note = await createNote(input);
-			notesChanged();
+			const note = await createNote(person, input);
 			const due = note.due_date ? `, due ${note.due_date}` : "";
 			return {
 				content: [

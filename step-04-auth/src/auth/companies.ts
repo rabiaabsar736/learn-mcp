@@ -53,3 +53,22 @@ export async function ensureCompany(userId: string): Promise<string> {
 	if (created === undefined) throw new Error("The personal company could not be created.");
 	return created;
 }
+
+export const member = z.object({ name: z.string(), email: z.string(), role });
+
+const MOST_MEMBERS = 100;
+
+// The people in one company. It asks for one more than it shows, to know if there are more.
+export async function listMembers(
+	orgId: string,
+): Promise<{ members: z.infer<typeof member>[]; more: boolean }> {
+	const { results } = await env.AUTH_DB.prepare(
+		`SELECT user.name, user.email, member.role FROM member
+		 JOIN user ON user.id = member.userId
+		 WHERE member.organizationId = ? ORDER BY user.name, user.email LIMIT ?`,
+	)
+		.bind(orgId, MOST_MEMBERS + 1)
+		.all();
+	const members = z.array(member).parse(results);
+	return { members: members.slice(0, MOST_MEMBERS), more: members.length > MOST_MEMBERS };
+}

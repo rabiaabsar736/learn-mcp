@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Person } from "../auth/door.ts";
 import { noteNotFound } from "../errors.ts";
 import { deleteNote, noteId } from "../notes.ts";
 
@@ -11,8 +12,7 @@ const deleteNoteOutput = z.object({
 	deleted_id: noteId.describe("The ID of the note that was deleted"),
 });
 
-// notesChanged tells listening apps that the list of notes is different now.
-export function registerDeleteNote(server: McpServer, notesChanged: () => void): void {
+export function registerDeleteNote(server: McpServer, person: Person): void {
 	server.registerTool(
 		"delete_note",
 		{
@@ -31,8 +31,7 @@ export function registerDeleteNote(server: McpServer, notesChanged: () => void):
 			},
 		},
 		async ({ id }) => {
-			if (!(await deleteNote(id))) return noteNotFound(id);
-			notesChanged();
+			if (!(await deleteNote(person, id))) return noteNotFound(id);
 			return {
 				content: [{ type: "text", text: `Deleted ${id}.` }],
 				structuredContent: { deleted_id: id },

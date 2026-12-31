@@ -26,8 +26,7 @@ async function send(id: number, method: string, params: RequestParams = {}): Pro
 	return response;
 }
 
-// Sends a request and reads the whole answer. A listen stream has no end, so its test
-// uses send instead.
+// Sends a request and reads the whole answer.
 async function sendRequest(
 	id: number,
 	method: string,
@@ -85,7 +84,7 @@ beforeEach(async () => {
 });
 
 describe("notes tools", () => {
-	it("offers exactly the four notes tools", async () => {
+	it("offers exactly the four notes tools and the admin tool", async () => {
 		const response = z
 			.object({ result: z.object({ tools: z.array(z.object({ name: z.string() })) }) })
 			.parse(await sendRequest(1, "tools/list"));
@@ -93,6 +92,7 @@ describe("notes tools", () => {
 			"create_note",
 			"delete_note",
 			"get_note",
+			"list_company_members",
 			"list_notes",
 		]);
 	});
@@ -153,6 +153,7 @@ describe("annotations", () => {
 		expect(
 			Object.fromEntries(result.tools.map((tool) => [tool.name, tool.annotations])),
 		).toEqual({
+			list_company_members: { readOnlyHint: true, destructiveHint: false },
 			list_notes: { readOnlyHint: true, destructiveHint: false },
 			get_note: { readOnlyHint: true, destructiveHint: false },
 			create_note: { readOnlyHint: false, destructiveHint: false },
@@ -288,39 +289,9 @@ describe("notes as resources", () => {
 		expect(error.message).toContain("List the resources again");
 	});
 
-	it("tells a listening app when a note is created or deleted, and not otherwise", async () => {
-		const stream = await send(99, "subscriptions/listen", {
-			notifications: { resourcesListChanged: true },
-		});
-		if (stream.body === null) throw new Error("The listen stream has no body");
-		const reader = stream.body.getReader();
-		const decoder = new TextDecoder();
-		let received = "";
-		// Keeps collecting what the stream sends, while the test does other things.
-		const reading = (async () => {
-			for (;;) {
-				const { done, value } = await reader.read();
-				if (done) return;
-				received += decoder.decode(value, { stream: true });
-			}
-		})();
-		const changes = () => received.split("notifications/resources/list_changed").length - 1;
-		const soon = () => new Promise((resolve) => setTimeout(resolve, 100));
-
-		await vi.waitFor(() => expect(received).toContain("subscriptions/acknowledged"));
-		const id = await createNote(aliCall);
-		await vi.waitFor(() => expect(changes()).toBe(1));
-
-		// Reading a list, or failing to delete, changes nothing.
-		await callOk("list_notes", {});
-		await callError("delete_note", { id: MISSING_ID });
-		await soon();
-		expect(changes()).toBe(1);
-
-		await callOk("delete_note", { id });
-		await vi.waitFor(() => expect(changes()).toBe(2));
-		await reader.cancel();
-		await reading;
+	it("doesn't promise messages about changes, because everyone would get them", async () => {
+		const answer = JSON.stringify(await sendRequest(1, "server/discover"));
+		expect(answer).toContain('"resources":{"listChanged":false}');
 	});
 });
 

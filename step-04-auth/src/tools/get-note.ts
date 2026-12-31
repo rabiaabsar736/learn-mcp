@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
+import type { Person } from "../auth/door.ts";
 import { noteNotFound } from "../errors.ts";
 import { getNote, noteAsText, noteId, storedNote } from "../notes.ts";
 
@@ -7,7 +8,7 @@ const getNoteInput = z.object({
 	id: noteId.describe("The note's ID from list_notes, for example note_1a2b3c4d5e6f"),
 });
 
-export function registerGetNote(server: McpServer): void {
+export function registerGetNote(server: McpServer, person: Person): void {
 	server.registerTool(
 		"get_note",
 		{
@@ -24,7 +25,7 @@ export function registerGetNote(server: McpServer): void {
 			},
 		},
 		async ({ id }) => {
-			const note = await getNote(id);
+			const note = await getNote(person, id);
 			if (note === null) return noteNotFound(id);
 			return {
 				content: [{ type: "text", text: noteAsText(note) }],
