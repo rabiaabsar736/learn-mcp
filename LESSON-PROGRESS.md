@@ -1,8 +1,8 @@
 # Lesson progress
 
 - Step: 04, sign-in with Better Auth and D1 (opened 30 December 2026; step 03 is committed, tagged and pushed)
-- Last piece finished: instructions 4, 5 and 6. Notes are saved as `org:<company>:user:<person>:note:<id>` (the learner chose company, then person), `list_company_members` is only for admins, and list-changed messages were removed because they reached every company. Types and 77 tests pass. Tables exist only on the laptop, not in the online D1. Not deployed
-- Next: the learner says why the note ID alone is not enough protection, commits "step-04: give each person their own notes", then instruction 7 (remote migration, three secrets set by the learner, deploy, sign in from Claude and ChatGPT)
+- Last piece finished: instructions 4, 5 and 6 are committed (1cff660). The server is ONLINE at https://learn-mcp-step-04.rabia-mcp-lab.workers.dev/mcp with its three secrets and the sign-in tables. From outside, no token or a fake one gets 401, and the sign-in documents are right (curl on this laptop shows them empty, but node and the browser read them, so it is the laptop)
+- Next: both live tests are done (the same person sees their notes in both apps, and a second Google account got an empty list and could not open the note by its ID). The learner reconnects their own account and commits the screenshots, then instruction 8 (security review), then talk it through, NOTES.md, defence 1, checklist and tag
 - Known problem: on this laptop, some local replies on `localhost` break with "terminated" (step 02 too). A plain Node server with no Cloudflare code also breaks when the request has the `MCP-Protocol-Version` header and the reply has a `content-length`, so something on the laptop alters local traffic. Which program is not proven. Check real replies on the deployed server
 - MCP Inspector on this laptop: `npx @modelcontextprotocol/inspector --web --server-url <url> --transport http --protocol-era modern` (without `modern` it timed out)
 - Python is not installed, so the work-checker skill's script can't run
