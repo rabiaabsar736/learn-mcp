@@ -37,7 +37,10 @@ function createServer({ authInfo }: McpRequestContext): McpServer {
 // The handler is created once, when the Worker starts. That is safe because it
 // holds no data about any request. The notes are in Workers KV, never in a
 // variable here. It answers at /mcp, and 404 anywhere else.
-const handler = createMcpHandler(createServer);
+//
+// No CORS headers: Claude and ChatGPT call us from their own servers, so no web page needs
+// permission to read our answers.
+const handler = createMcpHandler(createServer, { corsOptions: false });
 
 // The sign-in server is built again for every request. On Workers, one that is kept
 // between requests can hang, because a database call belongs to the request that made it.

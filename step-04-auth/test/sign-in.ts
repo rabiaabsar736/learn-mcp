@@ -17,6 +17,8 @@ const base64url = (bytes: Uint8Array | string) =>
 		.replaceAll("/", "_")
 		.replaceAll("=", "");
 
+let nextCaller = 1;
+
 export function callWorker(
 	path: string,
 	init?: RequestInit<IncomingRequestCfProperties>,
@@ -25,6 +27,11 @@ export function callWorker(
 		redirect: "manual",
 		...init,
 	});
+	// Cloudflare always adds the caller's address. Each request gets a new one here, so that
+	// the tests don't run into the limit for asking too often.
+	if (!request.headers.has("CF-Connecting-IP")) {
+		request.headers.set("CF-Connecting-IP", `2001:db8:${(nextCaller++).toString(16)}::1`);
+	}
 	return Promise.resolve(worker.fetch(request));
 }
 
@@ -75,7 +82,7 @@ export class Browser {
 		const headers = new Headers(init.headers);
 		headers.set("Cookie", [...this.#cookies].map((pair) => pair.join("=")).join("; "));
 		headers.set("Sec-Fetch-Mode", init.method === "POST" ? "cors" : "navigate");
-		if (init.method === "POST") headers.set("Origin", BASE);
+		if (init.method === "POST" && !headers.has("Origin")) headers.set("Origin", BASE);
 		const response = await callWorker(path, { ...init, headers });
 		for (const cookie of response.headers.getSetCookie()) {
 			const [pair = ""] = cookie.split(";");

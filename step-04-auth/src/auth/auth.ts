@@ -41,6 +41,12 @@ export function createAuth(settings: AuthSettings) {
 				prompt: "select_account",
 			},
 		},
+		// Stop anyone who asks too often, such as a program that registers thousands of apps.
+		// Cloudflare writes the caller's address in this header, so nobody can fake it. Each
+		// running copy of the Worker counts for itself, so this slows attackers down but isn't
+		// an exact limit.
+		rateLimit: { enabled: true },
+		advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
 		// We need Google only for the moment of sign-in, so its tokens are stored encrypted.
 		account: { encryptOAuthTokens: true },
 		databaseHooks: {
