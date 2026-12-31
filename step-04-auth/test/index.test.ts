@@ -1,9 +1,7 @@
-import { createExecutionContext, env } from "cloudflare:test";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { env } from "cloudflare:test";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
-import worker from "../src/index.ts";
-
-const PROTOCOL_VERSION = "2026-07-28";
+import { connect, type RequestParams, sendMcp } from "./sign-in.ts";
 
 // The parts of a tools/call response that these tests read.
 const toolResponse = z.object({
@@ -15,48 +13,15 @@ const toolResponse = z.object({
 	}),
 });
 
-type RequestParams = {
-	name?: string;
-	arguments?: Record<string, unknown>;
-	uri?: string;
-	notifications?: { resourcesListChanged: boolean };
-};
+// The notes tools need a signed-in person, so sign one in before the first test.
+let token: string;
+beforeAll(async () => {
+	token = (await connect("rep@example.com")).received.access_token;
+	vi.restoreAllMocks();
+});
 
-// Sends one MCP request to our Worker, the way a client does. There is no
-// handshake first: every request says which protocol version it speaks and who
-// is calling, in _meta.
-async function send(
-	id: number,
-	method: string,
-	params: RequestParams = {},
-): Promise<Response> {
-	const headerName = params.name ?? params.uri;
-	const request = new Request<unknown, IncomingRequestCfProperties>("http://localhost/mcp", {
-		method: "POST",
-		headers: {
-			// Real clients always send Host, and the handler checks it for safety.
-			Host: "localhost",
-			"Content-Type": "application/json",
-			Accept: "application/json, text/event-stream",
-			"MCP-Protocol-Version": PROTOCOL_VERSION,
-			"Mcp-Method": method,
-			...(headerName ? { "Mcp-Name": headerName } : {}),
-		},
-		body: JSON.stringify({
-			jsonrpc: "2.0",
-			id,
-			method,
-			params: {
-				...params,
-				_meta: {
-					"io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
-					"io.modelcontextprotocol/clientInfo": { name: "test", version: "1.0.0" },
-					"io.modelcontextprotocol/clientCapabilities": {},
-				},
-			},
-		}),
-	});
-	const response = await worker.fetch(request, env, createExecutionContext());
+async function send(id: number, method: string, params: RequestParams = {}): Promise<Response> {
+	const response = await sendMcp(token, id, method, params);
 	expect(response.status).toBe(200);
 	return response;
 }

@@ -1,0 +1,7 @@
+# Local settings for "npm run dev". The real file is .dev.vars, which Git ignores.
+# Never commit real values.
+# A long random text that Better Auth uses to protect what it stores.
+BETTER_AUTH_SECRET="make-a-random-one-for-yourself"
+# From the Google Auth Platform, on the Clients page.
+GOOGLE_CLIENT_ID="PASTE-CLIENT-ID-HERE"
+GOOGLE_CLIENT_SECRET="PASTE-CLIENT-SECRET-HERE"
