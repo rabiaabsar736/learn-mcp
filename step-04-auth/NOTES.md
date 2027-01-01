@@ -1,7 +1,7 @@
 Live /mcp URL: https://learn-mcp-step-04.rabia-mcp-lab.workers.dev/mcp
 Route: FDE Hackathon
 Hours: total almost 6
-Defence video: ___
+Defence video: https://youtu.be/elrVVCQZB0E
 
 ## What I built and how to run it
 
